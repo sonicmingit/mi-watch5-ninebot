@@ -23,10 +23,11 @@ final class DirectLink {
  android.os.PowerManager.WakeLock wake;
  android.net.wifi.WifiManager.WifiLock wifi;
  DirectLink(ProbeService s){service=s;}
- static synchronized void stop(){if(active!=null)active.close();active=null;awaiting=false;approved=false;code="";state="已断开";}
+  static synchronized void stop(){if(active!=null)active.close();active=null;awaiting=false;approved=false;code="";if(!state.startsWith("授权连接已结束")&&!state.startsWith("连接结束"))state="已断开";}
  static synchronized void start(ProbeService s,String host){
   stop();s.key="";address="";DirectLink link=new DirectLink(s);active=link;state="正在建立加密连接";
-  new Thread(()->{try{link.keepAwake();if(s.watch)link.listen();else link.connect(host);}catch(Exception e){android.util.Log.w("NinebotDirect","transport failure",e);if(!link.stopped)state="连接结束，请重新配对（"+e.getClass().getSimpleName()+"）";}finally{link.close();}},"ninebot-direct-tls").start();
+  s.lastActivity=SystemClock.elapsedRealtime();
+  new Thread(()->{try{link.keepAwake();if(s.watch)link.listen();else link.connect(host);}catch(Exception e){android.util.Log.w("NinebotDirect","transport failure",e);if(!link.stopped)state="连接结束，请重新配对（"+e.getClass().getSimpleName()+"）";}finally{link.close();if(DirectLink.active==link&&!s.connected())s.stopBridge();}},"ninebot-direct-tls").start();
  }
  synchronized void keepAwake(){if(stopped)return;wake=service.getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"ninebot:authorization");wake.acquire(900000);wifi=service.getSystemService(android.net.wifi.WifiManager.class).createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,"ninebot-auth");wifi.acquire();}
  synchronized void close(){stopped=true;if(active==this){awaiting=false;approved=false;service.paired=false;service.outgoing.clear();service.handler.post(service::nodeChanged);}try{if(socket!=null)socket.close();}catch(Exception ignored){}try{if(server!=null)server.close();}catch(Exception ignored){}if(wake!=null&&wake.isHeld())wake.release();if(wifi!=null&&wifi.isHeld())wifi.release();}
@@ -84,7 +85,7 @@ final class DirectLink {
   s.setSoTimeout(15000);service.expires=SystemClock.elapsedRealtime()+600000;
   service.peerVersion=watch?610124167:90002;service.peerName=watch?"6.10.12":"0.0.9-port3";
   service.peerNode=watch?"direct-paired-phone":"direct-paired-watch";service.heartbeat=SystemClock.elapsedRealtime();service.paired=true;
-  service.handler.post(service::nodeChanged);state="已建立加密授权连接\n请打开手机九号出行和手表九号出行";code="";
+   service.handler.post(service::nodeChanged);service.updateNotice("已配对 · 授权连接运行中，结束后自动消失");state="已建立加密授权连接\n请打开手机九号出行和手表九号出行";code="";
   while(!stopped&&SystemClock.elapsedRealtime()<service.expires){
    if(watch){receive(in);send(out);}else{send(out);receive(in);Thread.sleep(250);}
    service.heartbeat=SystemClock.elapsedRealtime();

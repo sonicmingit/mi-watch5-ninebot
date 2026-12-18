@@ -12,11 +12,11 @@ public class ProbeActivity extends Activity {
   text(root,watch?"九号手表授权":"九号授权助手（非官方）",18);
   text(root,"手机与手表连接同一 Wi-Fi\n授权完成后可关闭助手",12);
   if(!watch){address=new EditText(this);address.setTextColor(Color.WHITE);address.setHintTextColor(Color.LTGRAY);address.setTextSize(16);address.setSingleLine(true);address.setHint("手表地址，例如 10.0.0.5:12345");address.setText(getPreferences(0).getString("address",""));root.addView(address);}
-  button(root,watch?"开始配对":"连接手表",()->{ProbeService s=ProbeService.instance;if(s==null){Toast.makeText(this,"服务启动中，请稍后再试",0).show();return;}String a=watch?"":address.getText().toString();if(!watch)getPreferences(0).edit().putString("address",a).apply();DirectLink.start(s,a);});
+  button(root,watch?"开始配对":"连接手表",()->{ProbeService s=ProbeService.instance;if(s==null){try{startForegroundService(new Intent(this,ProbeService.class));}catch(IllegalStateException|SecurityException e){}Toast.makeText(this,"服务启动中，请稍后再试",0).show();return;}String a=watch?"":address.getText().toString();if(!watch)getPreferences(0).edit().putString("address",a).apply();DirectLink.start(s,a);});
   status=text(root,"尚未连接",14);code=text(root,"",20);
   confirm=button(root,"配对码一致，确认",()->{if(DirectLink.awaiting)DirectLink.approved=true;});
   button(root,watch?"打开九号出行":"打开手机九号出行",()->{Intent i=getPackageManager().getLaunchIntentForPackage(watch?"com.ninebot.ninebot":"cn.ninebot.ninebot");if(i!=null)startActivity(i);else Toast.makeText(this,"请先安装九号出行",0).show();});
-  button(root,"结束授权连接",DirectLink::stop);
+  button(root,"结束授权连接",()->{DirectLink.stop();ProbeService s=ProbeService.instance;if(s!=null&&!s.connected())s.stopBridge();});
   handler.post(new Runnable(){public void run(){if(getPackageName().equals("com.ninebot.ninebot") && !getSharedPreferences("com.ninebot.ninebot",0).getString("token","").isEmpty()){startActivity(new Intent().setClassName(ProbeActivity.this,"com.ninebot.ninebot.StartActivity").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));finish();return;}status.setText(DirectLink.state+(watch&&!DirectLink.address.isEmpty()?"\n"+DirectLink.address:""));code.setText(DirectLink.code);confirm.setEnabled(DirectLink.awaiting&&!DirectLink.approved);handler.postDelayed(this,400);}});
  }
  public void onResume(){super.onResume();try{startForegroundService(new Intent(this,ProbeService.class));}catch(IllegalStateException|SecurityException e){Toast.makeText(this,"请重新打开授权助手",0).show();}}

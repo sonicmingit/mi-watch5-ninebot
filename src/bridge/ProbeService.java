@@ -11,7 +11,7 @@ public class ProbeService extends Service {
  final ArrayBlockingQueue<byte[]> outgoing=new ArrayBlockingQueue<>(32);
  final Handler handler=new Handler(Looper.getMainLooper());
  volatile boolean paired;volatile long heartbeat;volatile ServerSocket server;
- int peerVersion;String peerName="",peerNode;boolean watch;
+  int peerVersion;String peerName="",peerNode;boolean watch;volatile long lastActivity;
  boolean connected(){return paired&&SystemClock.elapsedRealtime()-heartbeat<15000&&SystemClock.elapsedRealtime()<expires;}
  static void status(Parcel p,int code){p.writeInt(code);p.writeString(code==0?"bridge transport ready":"bridge disconnected");}
  static void nestedStatus(Parcel p,int code){p.writeString("com.heytap.wearable.oms.common.Status");status(p,code);}
@@ -37,7 +37,9 @@ public class ProbeService extends Service {
    return true;}
   return super.onTransact(code,in,out,flags);
  }};
- public void onCreate(){super.onCreate();instance=this;android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);nm.createNotificationChannel(new android.app.NotificationChannel("relay","九号授权调试",android.app.NotificationManager.IMPORTANCE_LOW));startForeground(1,new android.app.Notification.Builder(this,"relay").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("九号桥接测试（非官方）").setContentText("手机与手表同一 Wi-Fi，核对配对码后授权").build());watch=getPackageManager().hasSystemFeature("android.hardware.type.watch");peerNode=watch?"adb-paired-phone":"adb-paired-watch";new Thread(this::serve,"local-relay").start();handler.postDelayed(new Runnable(){public void run(){if(paired&&!connected()){paired=false;outgoing.clear();nodeChanged();Log.i("NinebotBridgeProbe","relay disconnected");}handler.postDelayed(this,3000);}},3000);}
+ void updateNotice(String text){startForeground(1,new android.app.Notification.Builder(this,"relay").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("九号桥接测试（非官方）").setContentText(text).build());}
+ void stopBridge(){if(connected())return;Log.i("NinebotBridgeProbe","bridge idle, stopping foreground notification");stopForeground(true);stopSelf();}
+ public void onCreate(){super.onCreate();instance=this;lastActivity=SystemClock.elapsedRealtime();android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);nm.createNotificationChannel(new android.app.NotificationChannel("relay","九号授权调试",android.app.NotificationManager.IMPORTANCE_LOW));updateNotice("手机与手表同一 Wi-Fi，核对配对码后授权");watch=getPackageManager().hasSystemFeature("android.hardware.type.watch");peerNode=watch?"adb-paired-phone":"adb-paired-watch";new Thread(this::serve,"local-relay").start();handler.postDelayed(new Runnable(){public void run(){if(paired&&!connected()){paired=false;outgoing.clear();nodeChanged();Log.i("NinebotBridgeProbe","relay disconnected");}if(DirectLink.active==null&&!connected()&&listeners.isEmpty()&&SystemClock.elapsedRealtime()-lastActivity>300000){stopBridge();return;}handler.postDelayed(this,3000);}},3000);}
  void serve(){try{server=new ServerSocket(38765,8,InetAddress.getByName("127.0.0.1"));while(!server.isClosed()){try(Socket s=server.accept()){s.setSoTimeout(15000);DataInputStream in=new DataInputStream(s.getInputStream());DataOutputStream out=new DataOutputStream(s.getOutputStream());while(!s.isClosed()){String supplied=in.readUTF();if(key.isEmpty()||SystemClock.elapsedRealtime()>expires||!MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8),supplied.getBytes(StandardCharsets.UTF_8)))break;
    String cmd=in.readUTF();byte[] response=new byte[0];
    if(cmd.equals("PING")){heartbeat=SystemClock.elapsedRealtime();response=("ready:"+listeners.size()).getBytes(StandardCharsets.UTF_8);}
